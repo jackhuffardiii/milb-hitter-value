@@ -35,7 +35,7 @@ C23_BASES = [b for b in range(2014, 2025) if b not in (2019, 2020)]  # h = 1 com
 YEARS = [config.PROJ_FIRST + i for i in range(config.PROJ_YEARS)]
 
 
-COMPS = {"bat": ["bat_runs", "park_runs"], "bsr": ["bsr_runs"], "fld": ["fld_runs"], "fix": ["pos_runs", "repl_runs"]}  # sum = owar (S41)
+COMPS = {"bat": ["bat_runs", "park_runs"], "bsr": ["bsr_runs"], "fld": ["fld_runs", "frm_runs"], "fix": ["pos_runs", "repl_runs"]}  # sum = owar (S41)
 
 
 def load_hist():
