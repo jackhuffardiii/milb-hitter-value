@@ -40,3 +40,17 @@ def test_c23():
 
 def test_stars_project_well():
     assert (p[p.player_id.isin([592450, 665742])].war_2027 > 3).all()
+
+
+def test_equal_component_regression_matches_total(monkeypatch):
+    """S41: with one regression amount on every component, the component Marcel equals the old Marcel on total WAR."""
+    from pipeline import b29_projections as b
+    hist, birth = b.load_hist(), b.load_birth()
+    monkeypatch.setattr(config, "REGRESS_PA", dict.fromkeys(b.COMPS, 1200))
+    x = b.marcel(hist, 2025, birth).query("kind == 'hitter'").set_index("player_id")
+    win = hist[(hist.kind == "hitter") & hist.season.between(2023, 2025)]
+    w = win.season.map(dict(zip((2025, 2024, 2023), config.MARCEL_WEIGHTS)))
+    g = pd.DataFrame({"ww": w * win.war, "wp": w * win.pt, "player_id": win.player_id}).groupby("player_id").sum()
+    m = win.war.sum() / win.pt.sum()
+    old = ((g.ww + 1200 * m) / (g.wp + 1200)).reindex(x.index)
+    assert np.allclose(x.rate_1, old)
