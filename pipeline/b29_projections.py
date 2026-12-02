@@ -1,6 +1,6 @@
-"""B29: MLB WAR projections 2027-2032 for the 2026 40-man population (v3 S33, C23).
+"""B29: MLB WAR projections 2027-2032 for the 2026 40-man population (v3 S33, C23, S41, S42).
 
-Marcel rate (3 seasons, config.MARCEL_WEIGHTS, regressed to the league WAR rate) x flat playing time (config.PT_HIT / PT_PITCH),
+Marcel rate (3 seasons, config.MARCEL_WEIGHTS; hitters regressed per WAR component to the league rate, S41, S42) x flat playing time (config.PT_HIT / PT_PITCH),
 plus our own age adjustment in place of Marcel's textbook one, times a playing-time attrition factor. Two sides: hitters (PT = PA, owar) and pitchers
 (PT = outs, pwar); a two-way player (>= config.TWO_WAY_MIN_PA PA and >= config.TWO_WAY_MIN_BF BF in the window) gets both, summed.
 Age adjustment (audit 2026-10-19): per horizon h and base-season age, the PT-weighted mean of actual WAR rate in b+h minus
@@ -35,7 +35,8 @@ C23_BASES = [b for b in range(2014, 2025) if b not in (2019, 2020)]  # h = 1 com
 YEARS = [config.PROJ_FIRST + i for i in range(config.PROJ_YEARS)]
 
 
-COMPS = {"bat": ["bat_runs", "park_runs"], "bsr": ["bsr_runs"], "fld": ["fld_runs", "frm_runs"], "fix": ["pos_runs", "repl_runs"]}  # sum = owar (S41)
+COMPS = {"bat": ["bat_runs", "park_runs"], "bsr": ["bsr_runs"], "fld": ["fld_runs"], "frm": ["frm_runs"],
+         "pos_repl": ["pos_runs", "repl_runs"]}  # hitter WAR components, sum = owar (S41, S42); keys match config.REGRESS_PA
 
 
 def load_hist():
@@ -77,12 +78,13 @@ def marcel(hist, base_season, birth):
         x = win.groupby("player_id")[["wp", "pt", "G", "GS", *reg, *[f"w_{c}" for c in reg]]].sum()
         x["starter"] = is_starter(d).xs(base_season, level="season").reindex(x.index, fill_value=False)
         x["group"] = np.where(x.starter, "starter", "reliever") if kind == "pitcher" else "hitter"
+        group_pt = x.groupby("group").pt.transform("sum")
+        league = {c: x.groupby("group")[c].transform("sum") / group_pt for c in reg}  # league rate, window, own group (audit #3)
         for h in range(1, config.PROJ_YEARS + 1):  # audit #2: regression grows with horizon h
             x[f"rate_{h}"] = 0.0
             for c, (r0, grow) in reg.items():
-                m = x.groupby("group")[c].transform("sum") / x.groupby("group").pt.transform("sum")  # league rate, window, own group (audit #3)
                 r = r0 * (1 + grow * (h - 1))
-                x[f"rate_{h}"] += (x[f"w_{c}"] + r * m) / (x.wp + r)
+                x[f"rate_{h}"] += (x[f"w_{c}"] + r * league[c]) / (x.wp + r)
         x["rate"] = x.rate_1
         x = x.drop(columns=[*reg, *[f"w_{c}" for c in reg]])
         last = d[d.season == base_season].set_index("player_id").pt.reindex(x.index).fillna(0)

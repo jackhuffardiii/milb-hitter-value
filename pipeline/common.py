@@ -22,10 +22,10 @@ RUN_START = time.time()
 _session = requests.Session()
 
 
-def _get(url, params=None, retries=6):
+def _get(url, params=None, retries=6, headers=None):
     for i in range(retries):
         try:
-            r = _session.get(url, params=params, timeout=120)
+            r = _session.get(url, params=params, timeout=120, headers=headers)
             if r.status_code == 200:
                 return r
             if r.status_code not in (429, 500, 502, 503, 504):
@@ -58,13 +58,13 @@ def api_get(path, **params):
     return out
 
 
-def download(url, dest):
+def download(url, dest, headers=None):
     """Download url to dest unless it already exists (cache)."""
     dest = Path(dest)
     if not dest.exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_suffix(dest.suffix + ".part")
-        tmp.write_bytes(_get(url).content)
+        tmp.write_bytes(_get(url, headers=headers).content)
         tmp.rename(dest)
     return dest
 

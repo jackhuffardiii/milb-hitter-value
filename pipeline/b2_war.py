@@ -1,17 +1,16 @@
-"""B2 simplified WAR (S4, A2, A3, A4, A14, C1, D7, Q2, X2). Run values from BaseRuns partial derivatives (A14). MLB hitter-seasons 2005-2026, WAR = batting (park-adjusted)
+"""B2 simplified WAR (S4, A2, A3, A4, A14, C1, D7, Q2, X2, S42). Run values from BaseRuns partial derivatives (A14). MLB hitter-seasons 2005-2026, WAR = batting (park-adjusted)
 + baserunning (wSB + GIDP) + fielding (bWAR runs_defense) + framing (Savant, 2018+) + positional + replacement runs, over runs-per-win.
 Column `owar` holds this full WAR (name kept from the offense-only version; `fld_runs` is the fielding part).
 Also the 6-year WAR target per player.
 
 Outputs (data/): linear_weights.parquet (season), mlb_war.parquet (player x season), war_target.parquet (player).
-bWAR (D7, data/raw/bwar.csv) supplies fielding runs only; its total WAR is validation (tests/test_b2.py, docs/handoff.md).
+bWAR (D7, data/raw/bwar.csv) supplies fielding runs (runs_defense, S42) and Savant supplies framing (2018+); bWAR total WAR is validation (tests/test_b2.py, docs/handoff.md).
 """
 import numpy as np
 import pandas as pd
-import requests
 
 from pipeline import config
-from pipeline.common import DATA, RAW, api_get, pmap
+from pipeline.common import DATA, RAW, api_get, download, pmap
 
 YEARS = range(2005, 2027)
 POS_WAR_PER_2430 = config.POS_WAR_PER_2430  # S17: position-player WAR per 2,430 MLB games (Baseball-Reference split)
@@ -113,12 +112,7 @@ def _framing():
     bWAR has no framing (r .13 with runs_catcher), so this adds to fld_runs without double counting."""
     out = []
     for y in range(FRAMING_FIRST, 2027):
-        f = RAW / "savant_framing" / f"{y}.csv"
-        if not f.exists():
-            f.parent.mkdir(exist_ok=True)
-            r = requests.get(FRAMING_URL.format(y=y), headers={"User-Agent": UA}, timeout=60)
-            r.raise_for_status()
-            f.write_bytes(r.content)
+        f = download(FRAMING_URL.format(y=y), RAW / "savant_framing" / f"{y}.csv", headers={"User-Agent": UA})
         d = pd.read_csv(f, encoding="utf-8-sig")
         out.append(pd.DataFrame({"player_id": d.id, "season": y, "frm_runs": d.rv_tot}).dropna())
     return pd.concat(out, ignore_index=True).astype({"player_id": "int64", "season": "int64"})
@@ -177,7 +171,7 @@ def war():
     s = p.groupby("season").agg(nr=("non_repl", "sum"), pa=("PA", "sum"), rpw=("RPW", "first"), games=("games", "first"))
     p["repl_per_pa"] = p.season.map((POS_WAR_PER_2430 * s.games / 2430 * s.rpw - s.nr) / s.pa)
     p["repl_runs"] = p.repl_per_pa * p.PA
-    p["owar"] = (p.bat_runs + p.park_runs + p.bsr_runs + p.fld_runs + p.frm_runs + p.pos_runs + p.repl_runs) / p.RPW
+    p["owar"] = (p.non_repl + p.repl_runs) / p.RPW
     out = p[["player_id", "season", "PA", "wOBA", "lg_wOBA", "wOBA_scale", "bat_runs", "park_runs", "wSB", "gidp_runs", "bsr_runs",
              "fld_runs", "frm_runs", "pos_runs", "repl_runs", "repl_per_pa", "RPW", "owar", "primary_pos"]]
     out.to_parquet(DATA / "mlb_war.parquet")
@@ -203,12 +197,7 @@ def target(w, col="owar", players_file="players.parquet", out_file="war_target.p
 
 
 def fetch_bwar():
-    f = RAW / "bwar.csv"
-    if not f.exists():
-        r = requests.get(BWAR_URL, headers={"User-Agent": UA}, timeout=300)
-        r.raise_for_status()  # blocked -> raises; validation test is then skipped, no workarounds
-        f.write_bytes(r.content)
-    return f
+    return download(BWAR_URL, RAW / "bwar.csv", headers={"User-Agent": UA})  # blocked -> raises; validation is then skipped, no workarounds
 
 
 def validate(w):
