@@ -625,3 +625,13 @@ Run: `python run.py` (all steps; `--refresh` re-pulls people and current-season 
 - Dollars: MLB surplus $15.33B -> $15.70B, median $8.7M unchanged, 87.8% of players move < $2M. Catchers +$77M total: Kirk +$28.9M, Narvaez +$23.3M; Will Smith -$13.6M, Rushing -$17.9M. Hitter prospects $43.94B -> $44.24B.
 - Surfaced, pre-existing: the PT attrition tiers (audit #1, Marcel-WAR terciles) have cliffs. Small WAR changes flip a tier and move PT 50%+ (Wilson 290 -> 434 PA, Norby 399 -> 214); 10.6% of hitters moved PT > 15% for this reason. Not fixed here.
 - Not done: Trade Web methodology sentence ("borrowing only fielding runs from Baseball-Reference") needs framing; b34 wrote new data into mlb-trade-web (branch copy/methodology-humanize), left uncommitted.
+
+### Code review fixes (2026-12-01, /code-review of S41 + S42)
+- Standards: shared `common.download()` takes headers (b2 framing and bWAR use it; b17 and b28 still hand-roll the same fetch, outside this diff); `owar` built from `non_repl`; dead `REGRESS_OUTS_H` removed; `fix` key renamed `pos_repl`; spec IDs in b2/b29 docstrings; CHANGING.md rows and docs/b29-spec.md amended. Outputs unchanged (max diff 5e-16).
+- Spec: framing is its own projection component (`frm`), at 1200 like the rest.
+- S41b, the untested half of S41 (harder fielding regression alone, pos_repl left at 1200): grid committed (9063de72) before it was run, same rule. fld 2400 beat shipped at h 1, 2, 4, 5, 6 but lost h3 by .0002 (1.3153 vs 1.3151), so the rule keeps shipped; 4800 and 9600 worse. All differences under .003 WAR: null. Results in data/b29_component_grid_s41b.json.
+
+### Spec deviations (S42)
+- milb-hitter-value-spec.md A4 ("bWAR supplies the fielding component only") and S4 ("fielding runs (Baseball-Reference runs_field ...)"): fielding now reads bWAR `runs_defense`, and catcher framing comes from Baseball Savant (2018+), a second source. Reason: runs_field omits catcher defense, and bWAR has no framing. Spec file not edited (agent contract); recorded here.
+- runs_defense also changes non-catchers: 3,069 non-catcher seasons 2005-26 differ from runs_field + runs_catcher + runs_good_plays by > 1 run (max 14, Abreu 2009), from other bWAR defense parts. It matches bWAR's own totals (rebuild error .03 runs). Needs Jack's sign-off; reverting non-catchers only would mean runs_field + runs_catcher.
+- Pre-2018 seasons and unlisted backups have frm_runs = 0 (average framer), so the prospect WAR model (trained mostly on pre-2018 outcomes) learns little about framing.
