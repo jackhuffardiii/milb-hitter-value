@@ -609,3 +609,29 @@ Run: `python run.py` (all steps; `--refresh` re-pulls people and current-season 
 - C17 setup (next-season AAA ISO on contact, bases 2023-24, n 237, GroupKFold by player, in-fold linear calibration; predictor XB^(1-w) x adj^w): w 1 .05640, .75 .05627, .5 .05676, .25 .05707, 0 .05725. The spread-matched shrink is not better than full S28 -> weight 0 (off). Note: C17 lets each predictor recalibrate, which the B22 model never does, so C17 cannot see the 6x spread; shrink vs off differ by 0.3% on 237 rows. Flip to .25 with one line if wanted.
 - No outcome CV is possible for tracked seasons (no MLB WAR yet).
 - Downstream (rebuild --from b22, 293 s; snapshot relabeled 2026-11-20): MLB and hitter prospects unchanged. 688 of 3,877 prospect pitchers move, max $4.8M; prospect pitcher total $5.23B -> $5.43B. Pitchers in the prospect top 100: 2 -> 2. Largest: Reifert +$4.8M, Wehunt +$4.4M, Gastelum +$3.9M; Davitt -$1.0M.
+
+### S41 component regression (2026-12-01): tested, not shipped (null result)
+- Idea: regress hitter WAR by component (`config.REGRESS_PA`: bat, bsr, fld, fix), with positional + replacement (fix) unregressed and fielding regressed harder.
+- Choice rule written before the grid (`docs/b29_component_grid.py` `select`): RMSE not worse than shipped at any h, then lowest mean RMSE; none qualify -> keep shipped. Grid fld 1200/2400/4800/9600 x bsr 600/1200/2400, fix 0, bases 2008-16, curves fit on earlier bases only.
+- Result: all 12 lost at every h (shipped h1 RMSE 1.304, best grid 1.334). Unregressed positional value makes C/SS +.3/+.4 WAR per 600 PA too high at h1 and 1B/DH -.3 too low (shipped: within +-.2). Regressing the positional term was standing in for catchers and shortstops moving down the spectrum or losing time. Fielding regression moved RMSE in the third decimal.
+- Shipped: code split by component, all four at 1200, identical to the old model (identity test `test_equal_component_regression_matches_total`; C23 unchanged). No 2017-25 look needed, no downstream change.
+
+### S42 catcher defense and framing in WAR (2026-12-01)
+- Found: b2 read bWAR `runs_field`, which leaves out `runs_catcher` (catcher arm and blocking, 2002+) and "good plays". bWAR's own totals use `runs_defense`: rebuilding bWAR runs_above_avg for catchers 2010+ misses by 3.1 runs with runs_field, .03 with runs_defense.
+- Framing: Savant catcher framing leaderboard `rv_tot` (cached `data/raw/savant_framing/{year}.csv`), run values exist 2018+ only (2008-2017 rows have pitch counts, no runs), about 58 regular catchers a season. bWAR has no framing (r .13 with runs_catcher, -.04 with runs_field), so no double count. Pre-2018 and backups = 0 (average framer), same as before.
+- Change: `fld_runs` = runs_defense; new `frm_runs` added to owar and to the replacement solve (WAR still 590 per season). b29 component `fld` = fld_runs + frm_runs.
+- C1: r vs bWAR .960 -> .978 (all 300+ PA), catchers .893 -> .936. Non-catcher fielding moves average 0 at every position (|change| mean .16 WAR).
+- Rebuild --from b2 (all steps, exit 0): every metric moves because the target changed, so before/after numbers are not comparable. Hitter C23 h1 ours .669/1.251 -> .664/1.301, Marcel 1.269 -> 1.322 (gap to Marcel holds); C23 passes. Prospect C3 Spearman model .105 -> .074, baseline .088 -> .054 (both fall: catcher defense adds target variance stats can't foresee). P(MLB) metrics unchanged. This rebuild re-ran the holdouts (another look, no decision made on it).
+- Dollars: MLB surplus $15.33B -> $15.70B, median $8.7M unchanged, 87.8% of players move < $2M. Catchers +$77M total: Kirk +$28.9M, Narvaez +$23.3M; Will Smith -$13.6M, Rushing -$17.9M. Hitter prospects $43.94B -> $44.24B.
+- Surfaced, pre-existing: the PT attrition tiers (audit #1, Marcel-WAR terciles) have cliffs. Small WAR changes flip a tier and move PT 50%+ (Wilson 290 -> 434 PA, Norby 399 -> 214); 10.6% of hitters moved PT > 15% for this reason. Not fixed here.
+- Not done: Trade Web methodology sentence ("borrowing only fielding runs from Baseball-Reference") needs framing; b34 wrote new data into mlb-trade-web (branch copy/methodology-humanize), left uncommitted.
+
+### Code review fixes (2026-12-01, /code-review of S41 + S42)
+- Standards: shared `common.download()` takes headers (b2 framing and bWAR use it; b17 and b28 still hand-roll the same fetch, outside this diff); `owar` built from `non_repl`; dead `REGRESS_OUTS_H` removed; `fix` key renamed `pos_repl`; spec IDs in b2/b29 docstrings; CHANGING.md rows and docs/b29-spec.md amended. Outputs unchanged (max diff 5e-16).
+- Spec: framing is its own projection component (`frm`), at 1200 like the rest.
+- S41b, the untested half of S41 (harder fielding regression alone, pos_repl left at 1200): grid committed (9063de72) before it was run, same rule. fld 2400 beat shipped at h 1, 2, 4, 5, 6 but lost h3 by .0002 (1.3153 vs 1.3151), so the rule keeps shipped; 4800 and 9600 worse. All differences under .003 WAR: null. Results in data/b29_component_grid_s41b.json.
+
+### Spec deviations (S42)
+- milb-hitter-value-spec.md A4 ("bWAR supplies the fielding component only") and S4 ("fielding runs (Baseball-Reference runs_field ...)"): fielding now reads bWAR `runs_defense`, and catcher framing comes from Baseball Savant (2018+), a second source. Reason: runs_field omits catcher defense, and bWAR has no framing. Spec file not edited (agent contract); recorded here.
+- runs_defense also changes non-catchers: 3,069 non-catcher seasons 2005-26 differ from runs_field + runs_catcher + runs_good_plays by > 1 run (max 14, Abreu 2009), from other bWAR defense parts. It matches bWAR's own totals (rebuild error .03 runs). Jack signed off 2026-12-01: keep runs_defense for all positions (matches bWAR totals).
+- Pre-2018 seasons and unlisted backups have frm_runs = 0 (average framer), so the prospect WAR model (trained mostly on pre-2018 outcomes) learns little about framing.

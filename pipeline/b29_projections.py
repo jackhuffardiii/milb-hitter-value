@@ -1,6 +1,6 @@
-"""B29: MLB WAR projections 2027-2032 for the 2026 40-man population (v3 S33, C23).
+"""B29: MLB WAR projections 2027-2032 for the 2026 40-man population (v3 S33, C23, S41, S42).
 
-Marcel rate (3 seasons, config.MARCEL_WEIGHTS, regressed to the league WAR rate) x flat playing time (config.PT_HIT / PT_PITCH),
+Marcel rate (3 seasons, config.MARCEL_WEIGHTS; hitters regressed per WAR component to the league rate, S41, S42) x flat playing time (config.PT_HIT / PT_PITCH),
 plus our own age adjustment in place of Marcel's textbook one, times a playing-time attrition factor. Two sides: hitters (PT = PA, owar) and pitchers
 (PT = outs, pwar); a two-way player (>= config.TWO_WAY_MIN_PA PA and >= config.TWO_WAY_MIN_BF BF in the window) gets both, summed.
 Age adjustment (audit 2026-10-19): per horizon h and base-season age, the PT-weighted mean of actual WAR rate in b+h minus
@@ -35,13 +35,17 @@ C23_BASES = [b for b in range(2014, 2025) if b not in (2019, 2020)]  # h = 1 com
 YEARS = [config.PROJ_FIRST + i for i in range(config.PROJ_YEARS)]
 
 
+COMPS = {"bat": ["bat_runs", "park_runs"], "bsr": ["bsr_runs"], "fld": ["fld_runs"], "frm": ["frm_runs"],
+         "pos_repl": ["pos_runs", "repl_runs"]}  # hitter WAR components, sum = owar (S41, S42); keys match config.REGRESS_PA
+
+
 def load_hist():
-    """Long table: player_id, season, kind (hitter/pitcher), war, pt, G, GS."""
+    """Long table: player_id, season, kind (hitter/pitcher), war, pt, G, GS, BF, and hitters' WAR by component (war_bat ...)."""
     h = pd.read_parquet(DATA / "mlb_war.parquet").rename(columns={"owar": "war", "PA": "pt"})
-    h = h.assign(kind="hitter", G=0, GS=0, BF=0)
+    h = h.assign(kind="hitter", G=0, GS=0, BF=0, **{f"war_{c}": h[cols].sum(axis=1) / h.RPW for c, cols in COMPS.items()})
     p = pd.read_parquet(DATA / "mlb_pitch_war.parquet").rename(columns={"pwar": "war", "outs": "pt"}).assign(kind="pitcher")
     c = ["player_id", "season", "kind", "war", "pt", "G", "GS", "BF"]
-    return pd.concat([h[c], p[c]], ignore_index=True).dropna(subset=["war"])  # drops one 1-PA row (2018) with no owar
+    return pd.concat([h[c + [f"war_{k}" for k in COMPS]], p[c]], ignore_index=True).dropna(subset=["war"])  # drops one 1-PA row (2018) with no owar
 
 
 def load_birth():
@@ -65,22 +69,29 @@ def marcel(hist, base_season, birth):
     seasons = [base_season - i for i in range(len(config.MARCEL_WEIGHTS))]
     w = dict(zip(seasons, config.MARCEL_WEIGHTS))
     rows = []
-    for kind, reg, (pa, pb, *pc) in (("hitter", config.REGRESS_PA_H, config.PT_HIT), ("pitcher", config.REGRESS_OUTS_H, config.PT_PITCH)):
+    hit_reg = {f"war_{c}": (r, config.REGRESS_GROW_HIT) for c, r in config.REGRESS_PA.items()}  # S41: one regression per component
+    pitch_reg = {"war": (config.REGRESS_OUTS, config.REGRESS_GROW_PITCH)}
+    for kind, reg, (pa, pb, *pc) in (("hitter", hit_reg, config.PT_HIT), ("pitcher", pitch_reg, config.PT_PITCH)):
         d = hist[(hist.kind == kind) & (hist.season <= base_season)]
         win = d[d.season.isin(seasons)]
-        win = win.assign(ww=win.season.map(w) * win.war, wp=win.season.map(w) * win.pt)
-        x = win.groupby("player_id")[["ww", "wp", "war", "pt", "G", "GS"]].sum()
+        win = win.assign(wp=win.season.map(w) * win.pt, **{f"w_{c}": win.season.map(w) * win[c] for c in reg})
+        x = win.groupby("player_id")[["wp", "pt", "G", "GS", *reg, *[f"w_{c}" for c in reg]]].sum()
         x["starter"] = is_starter(d).xs(base_season, level="season").reindex(x.index, fill_value=False)
         x["group"] = np.where(x.starter, "starter", "reliever") if kind == "pitcher" else "hitter"
-        m = x.groupby("group").war.transform("sum") / x.groupby("group").pt.transform("sum")  # league WAR per PT, window, own group (audit #3)
-        for h, r in enumerate(reg, 1):  # audit #2: regression grows with horizon h
-            x[f"rate_{h}"] = (x.ww + r * m) / (x.wp + r)
+        group_pt = x.groupby("group").pt.transform("sum")
+        league = {c: x.groupby("group")[c].transform("sum") / group_pt for c in reg}  # league rate, window, own group (audit #3)
+        for h in range(1, config.PROJ_YEARS + 1):  # audit #2: regression grows with horizon h
+            x[f"rate_{h}"] = 0.0
+            for c, (r0, grow) in reg.items():
+                r = r0 * (1 + grow * (h - 1))
+                x[f"rate_{h}"] += (x[f"w_{c}"] + r * league[c]) / (x.wp + r)
         x["rate"] = x.rate_1
+        x = x.drop(columns=[*reg, *[f"w_{c}" for c in reg]])
         last = d[d.season == base_season].set_index("player_id").pt.reindex(x.index).fillna(0)
         prev = d[d.season == base_season - 1].set_index("player_id").pt.reindex(x.index).fillna(0)
         x["pt_m"] = pa * last + pb * prev + (np.where(x.starter, pc[1], pc[0]) if kind == "pitcher" else pc[0])
         x["age"] = age_on_july1(birth, x.index, base_season)
-        rows.append(x.drop(columns=["ww", "wp", "war", "pt"]).dropna(subset=["age"]).reset_index().assign(kind=kind))
+        rows.append(x.drop(columns=["wp", "pt"]).dropna(subset=["age"]).reset_index().assign(kind=kind))
     out = pd.concat(rows, ignore_index=True)
     tier = (out.rate * out.pt_m).groupby(out.group).transform(lambda r: pd.qcut(r.rank(method="first"), 3, labels=TIERS).astype(str))
     out["cell"] = out.group + "_" + tier

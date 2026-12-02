@@ -81,3 +81,9 @@ def test_baseruns_weight_ratios():  # A14: within 10% of standard wOBA ratios (2
 def test_c13_position_player_war_anchor():  # S17: 590 WAR per 2,430 games every season, within 1 WAR
     games = LW.set_index("season").games
     assert (W.groupby("season").owar.sum() - 590 * games / 2430).abs().max() < 1
+
+
+def test_framing_only_where_measured():  # S42: Savant framing from 2018 on, zero before; mostly catchers
+    assert (W[W.season < 2018].frm_runs == 0).all()
+    f = W[W.frm_runs != 0]
+    assert f.season.nunique() == 2026 - 2017 and (f.primary_pos == "C").mean() > 0.9

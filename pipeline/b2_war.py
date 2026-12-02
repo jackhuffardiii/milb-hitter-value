@@ -1,17 +1,16 @@
-"""B2 simplified WAR (S4, A2, A3, A4, A14, C1, D7, Q2, X2). Run values from BaseRuns partial derivatives (A14). MLB hitter-seasons 2005-2026, WAR = batting (park-adjusted)
-+ baserunning (wSB + GIDP) + fielding (bWAR runs_field) + positional + replacement runs, over runs-per-win.
+"""B2 simplified WAR (S4, A2, A3, A4, A14, C1, D7, Q2, X2, S42). Run values from BaseRuns partial derivatives (A14). MLB hitter-seasons 2005-2026, WAR = batting (park-adjusted)
++ baserunning (wSB + GIDP) + fielding (bWAR runs_defense) + framing (Savant, 2018+) + positional + replacement runs, over runs-per-win.
 Column `owar` holds this full WAR (name kept from the offense-only version; `fld_runs` is the fielding part).
 Also the 6-year WAR target per player.
 
 Outputs (data/): linear_weights.parquet (season), mlb_war.parquet (player x season), war_target.parquet (player).
-bWAR (D7, data/raw/bwar.csv) supplies fielding runs only; its total WAR is validation (tests/test_b2.py, docs/handoff.md).
+bWAR (D7, data/raw/bwar.csv) supplies fielding runs (runs_defense, S42) and Savant supplies framing (2018+); bWAR total WAR is validation (tests/test_b2.py, docs/handoff.md).
 """
 import numpy as np
 import pandas as pd
-import requests
 
 from pipeline import config
-from pipeline.common import DATA, RAW, api_get, pmap
+from pipeline.common import DATA, RAW, api_get, download, pmap
 
 YEARS = range(2005, 2027)
 POS_WAR_PER_2430 = config.POS_WAR_PER_2430  # S17: position-player WAR per 2,430 MLB games (Baseball-Reference split)
@@ -19,6 +18,9 @@ EVENTS = ["1B", "2B", "3B", "HR", "uBB_HBP", "out"]
 POS_RUNS = {"C": 12.5, "SS": 7.5, "2B": 2.5, "3B": 2.5, "CF": 2.5, "LF": -7.5, "RF": -7.5, "1B": -12.5,
             "DH": -17.5, "OF": -2.5}  # OF (generic) never occurs in the data; kept for safety
 BWAR_URL = "https://www.baseball-reference.com/data/war_daily_bat.txt"
+FRAMING_FIRST = 2018  # first season Savant publishes framing run values (S42)
+FRAMING_URL = ("https://baseballsavant.mlb.com/leaderboard/catcher-framing?type=catcher&seasonStart={y}&seasonEnd={y}"
+               "&team=&min=0&csv=true")
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
 
 
@@ -93,13 +95,27 @@ def _gidp():
 
 
 def _fielding():
-    """player-season fielding runs (X2 reversed 2026-10-06): Baseball-Reference runs_field (DRS-based), summed over stints."""
-    b = pd.read_csv(fetch_bwar(), usecols=["mlb_ID", "year_ID", "runs_field"], low_memory=False)
-    b["runs_field"] = pd.to_numeric(b.runs_field, errors="coerce")
+    """player-season fielding runs (X2 reversed 2026-10-06): Baseball-Reference runs_defense, summed over stints.
+    S42 (2026-12-01): runs_defense, not runs_field. runs_field leaves out catcher defense (runs_catcher: arm, blocking);
+    runs_defense is what bWAR totals use (rebuilds bWAR runs_above_avg to .03 runs vs 3.1 with runs_field, catchers 2010+)."""
+    b = pd.read_csv(fetch_bwar(), usecols=["mlb_ID", "year_ID", "runs_defense"], low_memory=False)
+    b["runs_defense"] = pd.to_numeric(b.runs_defense, errors="coerce")
     b = b[b.year_ID.between(2005, 2026) & b.mlb_ID.notna()]
-    return (b.groupby(["mlb_ID", "year_ID"], as_index=False).runs_field.sum()
-            .rename(columns={"mlb_ID": "player_id", "year_ID": "season", "runs_field": "fld_runs"})
+    return (b.groupby(["mlb_ID", "year_ID"], as_index=False).runs_defense.sum()
+            .rename(columns={"mlb_ID": "player_id", "year_ID": "season", "runs_defense": "fld_runs"})
             .astype({"player_id": "int64", "season": "int64"}))
+
+
+def _framing():
+    """player-season catcher framing runs (S42), Baseball Savant framing leaderboard, rv_tot. Savant publishes run values
+    from 2018 only, for about 58 regular catchers a season; everyone else (all of 2005-2017, backups) is 0, an average framer.
+    bWAR has no framing (r .13 with runs_catcher), so this adds to fld_runs without double counting."""
+    out = []
+    for y in range(FRAMING_FIRST, 2027):
+        f = download(FRAMING_URL.format(y=y), RAW / "savant_framing" / f"{y}.csv", headers={"User-Agent": UA})
+        d = pd.read_csv(f, encoding="utf-8-sig")
+        out.append(pd.DataFrame({"player_id": d.id, "season": y, "frm_runs": d.rv_tot}).dropna())
+    return pd.concat(out, ignore_index=True).astype({"player_id": "int64", "season": "int64"})
 
 
 def war():
@@ -132,6 +148,8 @@ def war():
     p["bsr_runs"] = p.wSB + p.gidp_runs
     p = p.merge(_fielding(), on=["player_id", "season"], how="left")
     p["fld_runs"] = p.fld_runs.fillna(0)  # not in bWAR (rare cup-of-coffee rows) -> average fielder
+    p = p.merge(_framing(), on=["player_id", "season"], how="left")
+    p["frm_runs"] = p.frm_runs.fillna(0)  # pre-2018 and backups -> average framer
 
     fg = pd.read_parquet(DATA / "mlb_fielding_games.parquet")
     tot = fg.groupby(["player_id", "season"]).games.sum().rename("f_all")
@@ -149,13 +167,13 @@ def war():
     p["primary_pos"] = p.primary_pos.fillna("DH")
     # S17: replacement runs per PA solved per season so non-pitcher WAR sums to 590 x games / 2430 (v1: fixed 20 per 600 PA)
     p = p.merge(lw[["season", "games"]], on="season")
-    p["non_repl"] = p.bat_runs + p.park_runs + p.bsr_runs + p.fld_runs + p.pos_runs
+    p["non_repl"] = p.bat_runs + p.park_runs + p.bsr_runs + p.fld_runs + p.frm_runs + p.pos_runs
     s = p.groupby("season").agg(nr=("non_repl", "sum"), pa=("PA", "sum"), rpw=("RPW", "first"), games=("games", "first"))
     p["repl_per_pa"] = p.season.map((POS_WAR_PER_2430 * s.games / 2430 * s.rpw - s.nr) / s.pa)
     p["repl_runs"] = p.repl_per_pa * p.PA
-    p["owar"] = (p.bat_runs + p.park_runs + p.bsr_runs + p.fld_runs + p.pos_runs + p.repl_runs) / p.RPW
+    p["owar"] = (p.non_repl + p.repl_runs) / p.RPW
     out = p[["player_id", "season", "PA", "wOBA", "lg_wOBA", "wOBA_scale", "bat_runs", "park_runs", "wSB", "gidp_runs", "bsr_runs",
-             "fld_runs", "pos_runs", "repl_runs", "repl_per_pa", "RPW", "owar", "primary_pos"]]
+             "fld_runs", "frm_runs", "pos_runs", "repl_runs", "repl_per_pa", "RPW", "owar", "primary_pos"]]
     out.to_parquet(DATA / "mlb_war.parquet")
     return out
 
@@ -179,12 +197,7 @@ def target(w, col="owar", players_file="players.parquet", out_file="war_target.p
 
 
 def fetch_bwar():
-    f = RAW / "bwar.csv"
-    if not f.exists():
-        r = requests.get(BWAR_URL, headers={"User-Agent": UA}, timeout=300)
-        r.raise_for_status()  # blocked -> raises; validation test is then skipped, no workarounds
-        f.write_bytes(r.content)
-    return f
+    return download(BWAR_URL, RAW / "bwar.csv", headers={"User-Agent": UA})  # blocked -> raises; validation is then skipped, no workarounds
 
 
 def validate(w):
@@ -198,7 +211,7 @@ def validate(w):
     j = w.merge(b, left_on=["player_id", "season"], right_on=["mlb_ID", "year_ID"])
     j = j[j.PA >= 300]
     j["b_off"] = (j.rb + j.rbr + j.rdp + j.rp + j.rr) / j.RPW  # bWAR offense incl. baserunning + DP
-    j["off"] = j.owar - j.fld_runs / j.RPW  # our WAR without the borrowed fielding: tests our own components
+    j["off"] = j.owar - (j.fld_runs + j.frm_runs) / j.RPW  # our WAR without the borrowed fielding and framing: tests our own components
     j["b_bsr"] = j.rbr + j.rdp
     return j
 
