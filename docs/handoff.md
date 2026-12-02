@@ -633,5 +633,5 @@ Run: `python run.py` (all steps; `--refresh` re-pulls people and current-season 
 
 ### Spec deviations (S42)
 - milb-hitter-value-spec.md A4 ("bWAR supplies the fielding component only") and S4 ("fielding runs (Baseball-Reference runs_field ...)"): fielding now reads bWAR `runs_defense`, and catcher framing comes from Baseball Savant (2018+), a second source. Reason: runs_field omits catcher defense, and bWAR has no framing. Spec file not edited (agent contract); recorded here.
-- runs_defense also changes non-catchers: 3,069 non-catcher seasons 2005-26 differ from runs_field + runs_catcher + runs_good_plays by > 1 run (max 14, Abreu 2009), from other bWAR defense parts. It matches bWAR's own totals (rebuild error .03 runs). Needs Jack's sign-off; reverting non-catchers only would mean runs_field + runs_catcher.
+- runs_defense also changes non-catchers: 3,069 non-catcher seasons 2005-26 differ from runs_field + runs_catcher + runs_good_plays by > 1 run (max 14, Abreu 2009), from other bWAR defense parts. It matches bWAR's own totals (rebuild error .03 runs). Jack signed off 2026-12-01: keep runs_defense for all positions (matches bWAR totals).
 - Pre-2018 seasons and unlisted backups have frm_runs = 0 (average framer), so the prospect WAR model (trained mostly on pre-2018 outcomes) learns little about framing.
