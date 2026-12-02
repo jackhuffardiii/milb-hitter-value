@@ -39,3 +39,8 @@ def test_future_seasons_and_scalar_minimum():
     assert league_min(2026) == 780000 and league_min(2032) > league_min(2031) > 780000
     p = predict_arb(pd.concat([rows(season=s) for s in (2027, 2032)]))
     assert (p >= league_min(np.array([2027, 2032]))).all() and p[1] > p[0]
+
+
+def test_smearing_moves_toward_mean():  # audit #6: Duan factor > 1 and CV total dollar bias shrinks
+    s = json.loads(OUT.read_text())["smearing"]
+    assert s["factor"] > 1 and abs(s["cv_total_dollar_bias"]["after"]) < abs(s["cv_total_dollar_bias"]["before"])

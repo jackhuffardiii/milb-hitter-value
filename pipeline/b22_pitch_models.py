@@ -54,7 +54,7 @@ def contact_adjust(f):
     a = aaa_contact()[K + ["XB", "BIP"]]
     c = pd.read_parquet(DATA / "pitch_contact.parquet")[K + ["xb_contact_adj"]]
     d = f[K].merge(a, on=K, how="left").merge(c, on=K, how="left")
-    ratio = ((d.xb_contact_adj / d.XB) ** config.CONTACT_RATIO_WEIGHT).where((d.BIP >= MIN_AAA_BIP) & (d.XB > 0)).to_numpy()
+    ratio = ((d.xb_contact_adj / d.XB) ** config.CONTACT_RATIO_WEIGHT).where((d.BIP >= MIN_AAA_BIP) & (d.XB > 0) & d.xb_contact_adj.notna()).to_numpy()  # NaN ** 0 = 1
     hit = (f.group == "stat").to_numpy() & ~np.isnan(ratio)
     for col in ("reg_XB", "blend_reg_XB"):
         f[col + "_raw"] = f[col]

@@ -26,6 +26,8 @@ Do not commit. Report to docs/b30-implementer-report.md. Knobs from `pipeline/co
 - Final fit on all training seasons for use by B31.
 - Public function: `predict_arb(df) -> salary dollars`, df columns: season, prev_war, war_3yr, career_war, arb_year,
   is_pitcher, is_starter, prev_log_salary_rel (NaN if none), prev_pt. Loads data/models/arb.joblib.
+  Audit #6: returns the mean salary, exp(prediction) x Duan smearing factor (arb.joblib `smear`, mean exp of out-of-fold
+  residuals); before/after CV numbers in data/b30_c24.json `smearing`.
 
 ## Outputs, run.py, tests
 - data/models/arb.joblib, data/b30_c24.json (cv per candidate, chosen, baseline cv, holdout model vs baseline, n rows).

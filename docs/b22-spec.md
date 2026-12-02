@@ -16,7 +16,7 @@ selection (A12), spread (A16), Platt rule (C4), drivers (A6).
 ## Data
 - data/pitch_features.parquet (B20). group stat / prior. Labels debut_year, reached_mlb, debuted, eta_years, war_6yr; WAR
   training mask from data/pitch_war_target.parquet (censored, pre2005), same logic as b6 `_war_mask`.
-- S28 contact adjustment (C17 passed): data/pitch_contact.parquet has xb_contact_adj (raw AAA XB/BIP scale). For stat rows whose
+- S28 contact adjustment (C17 passed; off since audit #5, ratio raised to config.CONTACT_RATIO_WEIGHT = 0): data/pitch_contact.parquet has xb_contact_adj (raw AAA XB/BIP scale). For stat rows whose
   season s has >= 100 AAA BIP (BIP = BF - SO - BB - HBP - HR over AAA rows of data/milb_pitching_seasons.parquet, excluding the
   Mexican League) and an xb_contact_adj, multiply reg_XB and blend_reg_XB by xb_contact_adj / XB_obs (XB_obs = (2B + 2*3B)/BIP
   over the same AAA rows). Report how many rows change, by season (only 2022+ exist). Keep the unadjusted values in

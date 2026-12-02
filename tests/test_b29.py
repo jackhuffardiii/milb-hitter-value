@@ -52,5 +52,6 @@ def test_equal_component_regression_matches_total(monkeypatch):
     w = win.season.map(dict(zip((2025, 2024, 2023), config.MARCEL_WEIGHTS)))
     g = pd.DataFrame({"ww": w * win.war, "wp": w * win.pt, "player_id": win.player_id}).groupby("player_id").sum()
     m = win.war.sum() / win.pt.sum()
-    old = ((g.ww + 1200 * m) / (g.wp + 1200)).reindex(x.index)
-    assert np.allclose(x.rate_1, old)
+    for h in (1, 3):  # audit #2: regression grows with horizon
+        r = 1200 * (1 + config.REGRESS_GROW_HIT * (h - 1))
+        assert np.allclose(x[f"rate_{h}"], ((g.ww + r * m) / (g.wp + r)).reindex(x.index))

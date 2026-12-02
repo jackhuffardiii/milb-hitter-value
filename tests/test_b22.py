@@ -40,3 +40,13 @@ def test_metrics_no_holdout():
     m = json.loads((DATA / "b22_metrics.json").read_text())
     assert {"group_kfold", "forward_2009_to_2010_12"} <= set(m["c18"])
     assert "holdout" not in m and set(m["calibration_check"]) == {"stat_backtest", "prior_backtest"}
+
+
+def test_contact_adjust_rows_same_at_any_weight(monkeypatch):  # audit #5: weight 0 must not count NaN-ratio rows (NaN ** 0 = 1)
+    from pipeline import b22_pitch_models as b
+    f = pd.read_parquet(DATA / "pitch_features.parquet")
+    counts = []
+    for w in (0, 1):
+        monkeypatch.setattr(b.config, "CONTACT_RATIO_WEIGHT", w)
+        counts.append(b.contact_adjust(f.copy())[1])
+    assert counts[0].equals(counts[1])

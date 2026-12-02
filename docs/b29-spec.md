@@ -11,12 +11,13 @@ Do not commit. Report to docs/b29-implementer-report.md. Knobs come from `pipeli
 
 ## Method (pipeline/b29_projections.py, function `project(hist, base_season)` reusable for the backtest)
 - Rate: Marcel over the last three seasons up to base_season with config.MARCEL_WEIGHTS: rate = (sum w*WAR + R*m) /
-  (sum w*PT + R), PT = PA (hitters) or outs (pitchers), R = config.REGRESS_PA / REGRESS_OUTS, m = that kind's league WAR per
-  PA (per out) over the same seasons among players with PT > 0. A missing season contributes 0 WAR and 0 PT.
+  (sum w*PT + R), PT = PA (hitters) or outs (pitchers), R = config.REGRESS_PA / REGRESS_OUTS, m = that group's (hitter, starter,
+  reliever; audit #3) league WAR per PA (per out) over the same seasons. Audit #2: at horizon h, R x (1 + grow x (h - 1)),
+  grow = config.REGRESS_GROW_HIT / REGRESS_GROW_PITCH. A missing season contributes 0 WAR and 0 PT.
   Amended S41/S42 (2026-12-01): for hitters R is a dict, one amount per WAR component (bat, bsr, fld, frm, pos_repl), and
   the rate is the sum of per-component regressed rates. All components sit at 1200, which equals the formula above
   (identity test in tests/test_b29.py); grows with horizon per audit #2.
-- Playing time: config.PT_HIT / PT_PITCH (starter = GS/G > .5 over the window). Held flat across projection years.
+- Playing time: config.PT_HIT / PT_PITCH (starter rule: config.STARTER_SHARE, audit #1). Held flat across projection years.
 - Aging: our own delta-method curve, separately for hitters, starters, relievers: for consecutive seasons (s, s+1) of the
   same player with PT > 0 both years, change in WAR per 600 PA (hitters) or per 450 outs (pitchers), weighted by the
   harmonic mean of PT, by age (bucketed: <=23, each age 24-37, >=38), seasons 2006-2025 excluding pairs touching 2020.

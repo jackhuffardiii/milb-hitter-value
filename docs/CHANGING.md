@@ -22,10 +22,10 @@ b19 (mERA, about 40 minutes of PyMC) is skipped automatically when its inputs an
 | Season blend weights (3:2) | `config.BLEND_WEIGHTS` | `--from b20` / `--from b5` | test_b5, test_b20 |
 | Pitcher population, rookie eligibility | `config.PITCHER_MIN_BF`, `ROOKIE_MAX_MLB_OUTS` | `--from b20` | test_b20 |
 | Training windows | `config.SELECT_CUTOFF`, `FIT2017_CUTOFF`, `FINAL_CUTOFF`, `WAR_CUTOFF_*` | `--from b22` / `--from b6` | test_b6, test_b22 |
-| Tracked contact: xwOBA-only vs blend | `config.CONTACT_XWOBA_ONLY`, `CONTACT_MIN_AAA_BIP` | `--from b21` | test_b21, test_b22 |
+| Tracked contact: xwOBA-only vs blend | `config.CONTACT_XWOBA_ONLY`, `CONTACT_MIN_AAA_BIP`, `CONTACT_RATIO_WEIGHT` (0 = S28 off) | `--from b21` | test_b21, test_b22 |
 | Two-way thresholds | `config.TWO_WAY_MIN_PA`, `TWO_WAY_MIN_BF` | `--from b24` | test_b24 |
 | $/WAR, inflation, minimum, arbitration shares, discount | `data/manual/dollar_params.csv` | `--from b8` | test_b8, test_b24 |
-| v3 projection: Marcel weights, regression, playing time | `config.MARCEL_WEIGHTS`, `REGRESS_PA` (hitters: one PA amount per WAR component, bat / bsr / fld / frm / pos_repl), `REGRESS_OUTS`, `PT_HIT`, `PT_PITCH`, `C23_MAX_RATE_BIAS` | `--from b29` (choice grids: `docs/b29_component_grid.py`) | test_b29 (C23 in data/b29_c23.json; equal component regression = total-WAR regression), test_b31 |
+| v3 projection: Marcel weights, regression, playing time | `config.MARCEL_WEIGHTS`, `REGRESS_PA` (hitters: one PA amount per WAR component, bat / bsr / fld / frm / pos_repl), `REGRESS_OUTS`, `STARTER_SHARE`, `PT_HIT`, `PT_PITCH`, `C23_MAX_RATE_BIAS` | `--from b29` (choice grids: `docs/b29_component_grid.py`) | test_b29 (C23 in data/b29_c23.json; equal component regression = total-WAR regression), test_b31 |
 | v3 projection: regression growth with horizon | `config.REGRESS_GROW_HIT`, `REGRESS_GROW_PITCH` | `--from b29` | test_b29 (C23) |
 | Hitter fielding and framing sources (S42) | `pipeline/b2_war.py` `_fielding` (bWAR runs_defense), `_framing` (Savant, from `FRAMING_FIRST` = 2018) | `--from b2` | test_b2 (C1, framing only 2018+, 590 per season) |
 | v3 projection horizon | `config.PROJ_FIRST`, `PROJ_YEARS` | `--from b29` | test_b29, test_b31 |
